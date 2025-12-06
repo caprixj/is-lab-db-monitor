@@ -1,0 +1,94 @@
+services:
+  # 1. Database
+  db:
+    image: postgres:15-alpine
+    container_name: monitoring-db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - monitoring_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. Auth Service (FastAPI)
+  auth_service:
+    build: ./auth_service
+    container_name: monitoring-auth
+    restart: on-failure
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY}
+      ADMIN_USER: ${AUTH_ADMIN_USER}
+      ADMIN_PASS: ${AUTH_ADMIN_PASS}
+    networks:
+      - monitoring_net
+
+  # 3. Data Generator (Python Script)
+  data_generator:
+    build: ./data_generator
+    container_name: monitoring-generator
+    restart: always
+    ports:
+      - "8001:8001"
+    depends_on:
+      db:
+        condition: service_healthy
+      auth_service:
+        condition: service_started
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      AUTH_URL: "http://auth_service:8000"
+      AUTH_USER: ${AUTH_ADMIN_USER}
+      AUTH_PASS: ${AUTH_ADMIN_PASS}
+    networks:
+      - monitoring_net
+
+  # 4. Prometheus (Metrics Collection)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: monitoring-prometheus
+    restart: always
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - monitoring_net
+
+  # 5. Grafana (Visualization)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: monitoring-grafana
+    restart: always
+    depends_on:
+      - prometheus
+    volumes:
+      - grafana_data:/var/lib/grafana
+      # Automatically configure Prometheus as a data source
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - "3000:3000"
+    networks:
+      - monitoring_net
+
+networks:
+  monitoring_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:

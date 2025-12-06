@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 5s # Frequently for demo purposes
+
+scrape_configs:
+  - job_name: 'data-generator'
+    static_configs:
+      - targets: ['data_generator:8001']
+        labels:
+          app: 'generator-service'
